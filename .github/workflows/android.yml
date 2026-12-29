@@ -1,0 +1,232 @@
+name: PhantomX Android Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android Project
+        run: |
+          mkdir -p app/src/main/java/com/phantomx/browser
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PhantomX"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.phantomx.browser"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.phantomx.browser"
+                  minSdk = 28
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:label="PhantomX"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/phantomx/browser/MainActivity.kt <<'EOF'
+          package com.phantomx.browser
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.graphics.Color
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.Gravity
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.webkit.WebChromeClient
+          import android.widget.*
+
+          class MainActivity : Activity() {
+              private lateinit var web: WebView
+              private lateinit var address: EditText
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.rgb(12, 15, 28))
+                  }
+
+                  val header = TextView(this).apply {
+                      text = "PHANTOMX"
+                      textSize = 23f
+                      setTextColor(Color.WHITE)
+                      gravity = Gravity.CENTER
+                      setPadding(12, 20, 12, 16)
+                  }
+                  root.addView(header)
+
+                  val bar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(10, 8, 10, 8)
+                  }
+
+                  address = EditText(this).apply {
+                      hint = "Search or enter website"
+                      setSingleLine(true)
+                      textSize = 14f
+                      setTextColor(Color.WHITE)
+                      setHintTextColor(Color.LTGRAY)
+                      setPadding(12, 8, 12, 8)
+                      setBackgroundColor(Color.rgb(35, 40, 58))
+                  }
+
+                  bar.addView(address, LinearLayout.LayoutParams(
+                      0, 52, 1f
+                  ))
+
+                  val go = Button(this).apply {
+                      text = "GO"
+                      setOnClickListener { openAddress() }
+                  }
+                  bar.addView(go)
+                  root.addView(bar)
+
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.allowFileAccess = false
+                  web.settings.allowContentAccess = false
+                  web.settings.javaScriptCanOpenWindowsAutomatically = false
+                  web.settings.setSupportMultipleWindows(false)
+                  web.settings.mixedContentMode =
+                      android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+
+                  web.webViewClient = WebViewClient()
+                  web.webChromeClient = WebChromeClient()
+
+                  root.addView(web, LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                  ))
+
+                  val bottom = TextView(this).apply {
+                      text = "Privacy-focused browsing"
+                      textSize = 12f
+                      gravity = Gravity.CENTER
+                      setTextColor(Color.LTGRAY)
+                      setPadding(8, 12, 8, 12)
+                  }
+                  root.addView(bottom)
+
+                  setContentView(root)
+                  web.loadUrl("https://www.google.com")
+              }
+
+              private fun openAddress() {
+                  var input = address.text.toString().trim()
+                  if (input.isEmpty()) return
+
+                  if (!input.contains("://")) {
+                      input = if (input.contains(".") &&
+                          !input.contains(" ")) {
+                          "https://$input"
+                      } else {
+                          "https://www.google.com/search?q=" +
+                              android.net.Uri.encode(input)
+                      }
+                  }
+                  web.loadUrl(input)
+              }
+
+              @Deprecated("Deprecated in Android")
+              override fun onBackPressed() {
+                  if (::web.isInitialized && web.canGoBack()) {
+                      web.goBack()
+                  } else {
+                      super.onBackPressed()
+                  }
+              }
+
+              override fun onDestroy() {
+                  if (::web.isInitialized) web.destroy()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomX-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
